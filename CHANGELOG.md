@@ -1,5 +1,17 @@
 # Changelog
 
+## [7.1.0](https://github.com/textadventures/squiffy/compare/v7.0.0...v7.1.0) (2026-12-02)
+
+
+### Features
+
+* squiffy.json's url gives link previews the cover's full address ([#755](https://github.com/textadventures/squiffy/issues/755)) ([a7821f0](https://github.com/textadventures/squiffy/commit/a7821f08cf698f4f3ba73394ae3037c930da95f6))
+
+
+### Bug Fixes
+
+* **editor:** the Keyboard shortcuts list can be scrolled from the keyboard ([#762](https://github.com/textadventures/squiffy/issues/762)) ([373245b](https://github.com/textadventures/squiffy/commit/373245b18321fdde48d0fe4a0bd0cfef1de5a539))
+
 ## [7.0.0](https://github.com/textadventures/squiffy/compare/v6.0.1...v7.0.0) (2026-11-27)
 
 Squiffy 7 is here, with a brand new editor, a desktop app, a VS Code extension, and many additions to the language. See [What's new in Squiffy 7](https://squiffystory.com/whats-new/) for everything, and the 7.0.0 betas in [the changelog](https://github.com/textadventures/squiffy/blob/main/CHANGELOG.md) for each change. Squiffy 6 stories still work, and the editor and the command-line tool convert them to Squiffy 7's rules: see [Coming from Squiffy 6](https://squiffystory.com/coming-from-squiffy-6/).
