@@ -1,6 +1,6 @@
 # Squiffy portable-core fork
 
-This repository is a private compatibility-first fork of [textadventures/squiffy](https://github.com/textadventures/squiffy).
+This repository is a compatibility-first fork of [textadventures/squiffy](https://github.com/textadventures/squiffy).
 
 - Upstream base: `v7.0.0`
 - Upstream commit: `ee25692452d44c4c4a7e6215b741ac8d13656433`
@@ -24,7 +24,7 @@ This is not a WebView port, not a custom story format.
 
 The initial fork changes were implemented by **SWE-2.1 High through Cognition Devin**, at the user's direction. The reason for using the model was mechanical scale: the work required tracing a large DOM-coupled runtime, extracting shared setter/output/state behavior, adding regression coverage, and validating that the existing browser behavior remained intact.
 
-The human repository owner has not yet completed a full manual review. Keep this repository private until that review is finished. No pull request has been opened upstream, and none should be opened without explicit human approval.
+The human repository owner has not yet completed a full manual review; the repository is public so others can inspect, use, or fork it, but treat the portable-core changes as unreviewed work in progress until this note is removed. No pull request has been opened upstream, and none should be opened without explicit human approval.
 
 ## Compatibility rules
 
