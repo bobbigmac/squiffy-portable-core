@@ -55,12 +55,14 @@ export const EVERY_TICK = "squiffyEvery";
 // hasn't got one, and stops those that aren't there any more.
 export class EveryTimers {
     private timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
+    private disposed = false;
 
     // tick: shows the text again. It returns false if it can't yet, e.g. while a transition is
     // running, so it's tried again a little later.
     constructor(private getRoot: () => HTMLElement | undefined, private tick: (el: HTMLElement) => boolean) {}
 
     sync() {
+        if (this.disposed) return;
         const root = this.getRoot();
         const active = new Set(root?.isConnected ? root.querySelectorAll<HTMLElement>(everySelector) : []);
         for (const [el, timer] of this.timers) {
@@ -79,9 +81,16 @@ export class EveryTimers {
         this.timers.clear();
     }
 
+    dispose() {
+        this.disposed = true;
+        this.stopAll();
+    }
+
     private schedule(el: HTMLElement, ms: number) {
+        if (this.disposed) return;
         const fn = () => {
             this.timers.delete(el);
+            if (this.disposed) return;
             if (!this.tick(el)) {
                 this.schedule(el, 50);
                 return;

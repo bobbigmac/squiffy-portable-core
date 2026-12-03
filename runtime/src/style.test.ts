@@ -5,12 +5,15 @@ import { init } from "./squiffy.runtime.js";
 import { compile as squiffyCompile } from "squiffy-compiler";
 
 let cleanup: () => void;
+let dispose: (() => void) | undefined;
 
 beforeEach(() => {
     cleanup = globalJsdom("<!DOCTYPE html><html><body><div id=\"squiffy\"></div></body></html>");
 });
 
 afterEach(() => {
+    dispose?.();
+    dispose = undefined;
     localStorage.clear();
     cleanup();
 });
@@ -24,6 +27,7 @@ const start = async (script: string) => {
     };
     const element = document.getElementById("squiffy")!;
     const api = await init({ element, story, persist: false, storyId: "test", scroll: "none" });
+    dispose = api.dispose;
     await api.begin();
     return element;
 };

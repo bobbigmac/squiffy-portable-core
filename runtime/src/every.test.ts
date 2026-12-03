@@ -1,5 +1,13 @@
-import { expect, test } from "vitest";
-import { captureEveryBodies } from "./every.js";
+import { afterEach, expect, test, vi } from "vitest";
+import globalJsdom from "global-jsdom";
+import { captureEveryBodies, EveryTimers } from "./every.js";
+
+let cleanup: (() => void) | undefined;
+
+afterEach(() => {
+    cleanup?.();
+    cleanup = undefined;
+});
 
 const body = (text: string) => `__body="${encodeURIComponent(text)}"`;
 
@@ -21,5 +29,23 @@ test("captureEveryBodies handles {{#every}} inside {{#every}}", () => {
 test("captureEveryBodies leaves other text alone", () => {
     for (const text of ["no tags", "{{#if a}}x{{/if}}", "\\{{#every 1000}}x{{/every}}", "{{#everything}}x{{/everything}}"]) {
         expect(captureEveryBodies(text)).toBe(text);
+    }
+});
+
+test("EveryTimers do not restart after dispose", async () => {
+    cleanup = globalJsdom("<!DOCTYPE html><html><body><div id=\"root\"><span class=\"squiffy-every\" data-every-delay=\"1000\"></span></div></body></html>");
+    vi.useFakeTimers();
+    try {
+        const root = document.getElementById("root")!;
+        const tick = vi.fn(() => true);
+        const timers = new EveryTimers(() => root, tick);
+        timers.sync();
+        timers.dispose();
+        timers.sync();
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(tick).not.toHaveBeenCalled();
+    }
+    finally {
+        vi.useRealTimers();
     }
 });
