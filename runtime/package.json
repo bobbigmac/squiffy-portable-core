@@ -37,6 +37,7 @@
     "dev": "vitest",
     "test": "vitest --run",
     "build": "vite build && vite build -c vite.core.config.ts && vite build -c vite.preview.config.ts",
+    "build:core": "vite build -c vite.core.config.ts",
     "prepublishOnly": "npm run build && npm run test"
   },
   "author": "Alex Warren",
