@@ -1,10 +1,9 @@
 import { SquiffyApi, SquiffyInitOptions, SquiffyScriptApi, SquiffyScriptEvent, Story, Section, Passage, StartAt, SavedGame, LoadSaveResult, TagFilter } from "./types.js";
 import { listPassages, listSections, tagsOf } from "./storyLists.js";
 import { TextProcessor, afterClear, errorHtml } from "./textProcessor.js";
-import { toNumber } from "./numbers.js";
 import { Emitter, SquiffyEventMap } from "./events.js";
 import { State, moveStoredProgress } from "./state.js";
-import { checkSegment, readTarget, Target } from "./paths.js";
+import { applySetter } from "./setters.js";
 import { updateStory } from "./updater.js";
 import { PluginManager } from "./pluginManager.js";
 import { Plugins } from "./plugins/index.js";
@@ -40,6 +39,11 @@ export type { Panels, PanelsOptions } from "./panels.js";
 export { PANEL_ICONS } from "./types.js";
 export type { Panel, PanelIcon } from "./types.js";
 export type { SaveSlot, SaveSlots } from "./saveSlots.js";
+export { SquiffyCore, createSquiffyCore } from "./core.js";
+export type { CoreAction, CoreAudioEvent, CoreBlock, CoreEveryOutput, CoreEveryTick, CoreHistoryEntry, CoreSave, CoreSnapshot, SquiffyCoreOptions } from "./core.js";
+export { NativeMarkdownTextOutputAdapter, NATIVE_ACTION_SCHEME, NATIVE_CLEAR_MARKER } from "./textOutput.js";
+export type { EveryOutput, LinkRenderInput, StoryAction, TextOutputAdapter } from "./textOutput.js";
+export type { NativeProcessedText } from "./textProcessor.js";
 
 export const init = async (options: SquiffyInitOptions): Promise<SquiffyApi> => {
     let story: Story;
@@ -342,122 +346,16 @@ export const init = async (options: SquiffyInitOptions): Promise<SquiffyApi> => 
     // Runs a setter from @set or a link, e.g. gold += 5. An error leaves the attribute as it was,
     // and is shown with the next text written.
     function setAttribute(expr: string) {
-        try {
-            if (story.expressions) {
-                setWithExpression(expr);
-            }
-            else {
-                setWithoutExpression(expr);
-            }
-        }
-        catch (e) {
-            const message = e instanceof Error ? e.message : String(e);
-            console.error(`Squiffy error in "${expr}":`, message);
-            pendingErrors.push(errorHtml(`Error in "${expr}":`, message));
-        }
-    }
-
-    // +=, -=, *= and /=, which only work on numbers (#374)
-    function operate(lhs: string | string[], op: string, amountValue: unknown) {
-        const what = op + "=";
-        const amount = toNumber(what, amountValue);
-        const path = typeof lhs == "string" ? [lhs] : lhs;
-        let value = toNumber(what, state.getAt(path));
-        if (op == "+") value += amount;
-        if (op == "-") value -= amount;
-        if (op == "*") value *= amount;
-        if (op == "/") value /= amount;
-        state.setAt(path, value);
-    }
-
-    // The path a setter's target names, with any [index] in it worked out, e.g. ["inventory", "2",
-    // "name"] for inventory[i].name when i is 2 (#442)
-    function targetPath(target: Target): string[] {
-        return [target.attribute, ...target.segments.map(segment => {
-            if ("name" in segment) return segment.name;
-            const index = textProcessor.evaluate(segment.index);
-            if (typeof index != "string" && typeof index != "number") {
-                throw new Error(`[${segment.index.trim()}] should be a number or text, to say which value to set`);
-            }
-            const name = String(index);
-            checkSegment(name);
-            return name;
-        })];
-    }
-
-    // A story with a squiffy.json (#373): the right-hand side is an expression, with the same rules
-    // as {{#if}}, e.g. weapon = "sword", gold = gold + price * 2, rich = gold > 100. The left-hand
-    // side can be a value inside an object, e.g. hero.hp = 10 or inventory[i].name = "lamp" (#442).
-    function setWithExpression(expr: string) {
-        const target = readTarget(expr);
-        const textMatch = target && /^\s*:=(.*)$/.exec(target.rest);
-        if (target && textMatch) {
-            // Text with {{...}} processed, as before
-            state.setAt(targetPath(target), textProcessor.process(textMatch[1], true, false));
-            return;
-        }
-        const match = target && /^\s*([+\-*/]?)=(?!=)(.*)$/.exec(target.rest);
-        if (target && match) {
-            const [, op, rhs] = match;
-            const path = targetPath(target);
-            const value = textProcessor.evaluate(rhs);
-            if (op) {
-                operate(path, op, value);
-            }
-            else {
-                state.setAt(path, value);
-            }
-            return;
-        }
-        const not = /^\s*not\s+/.exec(expr);
-        const flag = readTarget(not ? expr.substring(not[0].length) : expr);
-        if (!flag || flag.rest.trim()) {
-            throw new Error("expected an attribute name, e.g. gold = 10, gold += 5, has_key or not has_key");
-        }
-        state.setAt(targetPath(flag), !not);
-    }
-
-    // A story without a squiffy.json, as in Squiffy 6: the right-hand side is a number, true,
-    // false, @attribute, or else text
-    function setWithoutExpression(expr: string) {
-        expr = expr.replace(/^([\p{L}\p{N}_]*\s*):=(.*)$/u, (_, name, value) => (name + "=" + textProcessor.process(value, true, false)));
-        const setRegex = /^([\p{L}\p{N}_]*)\s*=\s*(.*)$/u;
-        const setMatch = setRegex.exec(expr);
-        if (setMatch) {
-            const lhs = setMatch[1];
-            let rhs: any = setMatch[2];
-            if (rhs === "true") {
-                set(lhs, true);
-            }
-            else if (rhs === "false") {
-                set(lhs, false);
-            }
-            else if (isNaN(rhs as any)) {
-                if (rhs.startsWith("@")) rhs = get(rhs.substring(1));
-                set(lhs, rhs);
-            }
-            else {
-                set(lhs, parseFloat(rhs));
-            }
-        }
-        else {
-            const incDecRegex = /^([\p{L}\p{N}_]*)\s*([+\-*/])=\s*(.*)$/u;
-            const incDecMatch = incDecRegex.exec(expr);
-            if (incDecMatch) {
-                const lhs = incDecMatch[1];
-                const op = incDecMatch[2];
-                const rhsText = incDecMatch[3].trim();
-                operate(lhs, op, rhsText.startsWith("@") ? get(rhsText.substring(1)) : rhsText);
-            }
-            else {
-                let value = true;
-                if (expr.startsWith("not ")) {
-                    expr = expr.substring(4);
-                    value = false;
-                }
-                set(expr, value);
-            }
-        }
+        applySetter(expr, {
+            story,
+            state,
+            textProcessor,
+            processText: text => textProcessor.process(text, true, false),
+            onError: (expression, message) => {
+                console.error(`Squiffy error in "${expression}":`, message);
+                pendingErrors.push(errorHtml(`Error in "${expression}":`, message));
+            },
+        });
     }
 
     async function go(sectionName: string) {
@@ -1984,7 +1882,7 @@ export const init = async (options: SquiffyInitOptions): Promise<SquiffyApi> => 
         forget: (names?: string[]) => state.forget(names),
         dispose: () => {
             cancelGoto();
-            everyTimers.stopAll();
+            everyTimers.dispose();
             sound.dispose();
             applyClasses([]);
             savesDialog?.element.remove();

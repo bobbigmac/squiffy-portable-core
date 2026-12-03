@@ -1,5 +1,6 @@
 import * as marked from "marked";
 import Handlebars from "handlebars";
+import { cloneValue } from "./clone.js";
 import { Section, Story, TagFilter } from "./types.js";
 import { State } from "./state.js";
 import { rewriteInfixExpressions, rewriteValueExpression, splitSetters } from "squiffy-compiler/infix-expressions";
@@ -8,14 +9,13 @@ import { checkSegment, parsePath, valueAt, withValueAt } from "./paths.js";
 import { parseDelay } from "./utils.js";
 import { captureEveryBodies } from "./every.js";
 import { listPassages, listSections, tagsOf } from "./storyLists.js";
-
-// The built-in effects for {{#style}} (#453), in squiffy.runtime.css
-const styleEffects = new Set([
-    "shake", "shudder", "rumble", "sway", "buoy", "pulse", "fade-in-out", "blink", "flicker",
-    "blur", "blurrier", "smear", "mirror", "upside-down",
-    "shadow", "emboss", "outline", "condense", "expand", "tall", "flat",
-    "double-underline", "wavy-underline", "double-strike", "wavy-strike",
-]);
+import {
+    BrowserTextOutputAdapter,
+    NativeMarkdownTextOutputAdapter,
+    type EveryOutput,
+    type StoryAction,
+    type TextOutputAdapter,
+} from "./textOutput.js";
 
 // The helpers that do something with nothing given, so that {{name}} on its own calls them even
 // when the story has an attribute of that name. Every other helper shows the attribute (see the
@@ -120,7 +120,8 @@ export class TextProcessor {
 
     constructor (story: () => Story,
                  state: State,
-                 currentSection: () => Section) {
+                 currentSection: () => Section,
+                 readonly output: TextOutputAdapter = new BrowserTextOutputAdapter()) {
         this.getStory = story;
         this.state = state;
         this.getCurrentSection = currentSection;
@@ -180,7 +181,7 @@ export class TextProcessor {
 
             processor.scopes = [...callerScopes, { params, content }];
             try {
-                return new Handlebars.SafeString(processor.process(text, true));
+                return new Handlebars.SafeString(processor.processEmbedded(text));
             } finally {
                 processor.scopes = callerScopes;
             }
@@ -233,7 +234,7 @@ export class TextProcessor {
             const options = args.pop();
             const section = args.length ? unwrapValue(args[0]) : undefined;
             if (typeof section != "string" || !section || !(section in this.getStory().sections)) {
-                return new Handlebars.SafeString(errorHtml("Error in {{goto}}:",
+                return new Handlebars.SafeString(this.output.error("Error in {{goto}}:",
                     section === undefined ? "expected a section name, e.g. {{goto \"cave\"}}" : `there is no section called "${section}"`));
             }
             let after = 0;
@@ -241,7 +242,7 @@ export class TextProcessor {
                 // A number of milliseconds, or a time like "3s" (#451)
                 const delay = parseDelay(unwrapValue(options.hash.after));
                 if (delay === null) {
-                    return new Handlebars.SafeString(errorHtml("Error in {{goto}}:",
+                    return new Handlebars.SafeString(this.output.error("Error in {{goto}}:",
                         `after= should be a number of milliseconds or a time, e.g. after=3000 or after="3s", not "${options.hash.after}"`));
                 }
                 after = delay;
@@ -255,7 +256,7 @@ export class TextProcessor {
         // (see every.ts), first after one delay, as in Twine.
         this.handlebars.registerHelper("every", (...args: any[]) => {
             const options = args.pop();
-            const error = (message: string) => new Handlebars.SafeString(errorHtml("Error in {{#every}}:", message));
+            const error = (message: string) => new Handlebars.SafeString(this.output.error("Error in {{#every}}:", message));
             const delay = args.length ? parseDelay(unwrapValue(args[0])) : null;
             if (delay === null || delay <= 0) {
                 return error(`expected how often to show the text, as a number of milliseconds or a time, e.g. {{#every 1000}} or {{#every "1s"}}${args.length ? `, not "${args[0]}"` : ""}`);
@@ -264,23 +265,27 @@ export class TextProcessor {
             if (typeof options.fn != "function" || typeof body != "string") {
                 return error("it needs some text to show, e.g. {{#every 1000}}Tick.{{/every}}");
             }
-            let attrs = ` data-every="${body}" data-every-delay="${delay}" data-every-count="0"`;
+            let times: number | undefined;
             if (options.hash.times !== undefined) {
-                const times = Number(unwrapValue(options.hash.times));
+                times = Number(unwrapValue(options.hash.times));
                 if (!Number.isInteger(times) || times < 1) {
                     return error(`times= should be a whole number of times, e.g. times=10, not "${options.hash.times}"`);
                 }
-                attrs += ` data-every-times="${times}"`;
             }
-            if (options.hash.append) attrs += " data-every-append=\"\"";
             // Text with paragraphs in it is a block, like {{#animate}}'s
-            const tag = decodeURIComponent(body).includes("\n\n") ? "div" : "span";
-            return new Handlebars.SafeString(`<${tag} class="squiffy-every"${attrs}></${tag}>`);
+            const block = decodeURIComponent(body).includes("\n\n");
+            return new Handlebars.SafeString(this.output.every({
+                body,
+                delay,
+                times,
+                append: !!options.hash.append,
+                block,
+            }));
         });
 
         // {{clear}} (#524): like @clear, but it can be in an {{#if}}. It writes a comment that the
         // runtime finds once the text is rendered, and clears the screen before writing what comes after.
-        this.handlebars.registerHelper("clear", () => new Handlebars.SafeString(`<!--${CLEAR_MARKER}-->`));
+        this.handlebars.registerHelper("clear", () => new Handlebars.SafeString(this.output.clear()));
 
         // {{stop}} (#451): the {{#every}} whose text this is stops after this time
         this.handlebars.registerHelper("stop", () => {
@@ -296,13 +301,13 @@ export class TextProcessor {
             const names = args.length ? args.map(unwrapValue) : [this.getAttribute("_passage")];
             for (const name of names) {
                 if (typeof name != "string" || !name) {
-                    return new Handlebars.SafeString(errorHtml("Error in {{deactivate}}:",
+                    return new Handlebars.SafeString(this.output.error("Error in {{deactivate}}:",
                         args.length ? "expected a passage name, e.g. {{deactivate \"door\"}}" : "{{deactivate}} with no passage name only works in a passage"));
                 }
                 const sectionPassages = this.getCurrentSection()?.passages;
                 const masterPassages = this.getStory().sections[""]?.passages;
                 if (!(sectionPassages && name in sectionPassages) && !(masterPassages && name in masterPassages)) {
-                    return new Handlebars.SafeString(errorHtml("Error in {{deactivate}}:", `there is no passage called "${name}" in this section`));
+                    return new Handlebars.SafeString(this.output.error("Error in {{deactivate}}:", `there is no passage called "${name}" in this section`));
                 }
                 this.deactivate.add(name);
             }
@@ -763,8 +768,6 @@ export class TextProcessor {
             return name === undefined ? [...(this.getStory().sections[current]?.tags ?? [])] : tagsOf(this.getStory(), String(name), current);
         });
 
-        const escapeAttr = (s: unknown) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-
         // A link's text and setters can have {{...}} in them, such as [[Drop the {{this}}]](drop,
         // item = "{{this}}") inside an {{#each}}. They're filled in where the link is, so they see
         // the loop's item. Setters aren't HTML, so their values aren't escaped.
@@ -780,46 +783,52 @@ export class TextProcessor {
             return template(context, { data: options.data });
         };
 
-        const addAdditionalParameters = (context: unknown, options: any) => {
-            let result = "";
+        const linkSetters = (context: unknown, options: any): string[] => {
             const setters = fillIn(options.hash.set as string || "", context, options, false) as string;
-            if (setters) {
-                // With expressions, a setter can have commas inside quotes, e.g. greeting = "Hi, there"
-                const list = this.getStory().expressions ? splitSetters(setters) : setters.split(",").map(s => s.trim());
-                result += ` data-set="${escapeAttr(JSON.stringify(list))}"`;
-            }
-            return result;
+            if (!setters) return [];
+            // With expressions, a setter can have commas inside quotes, e.g. greeting = "Hi, there"
+            return this.getStory().expressions ? splitSetters(setters) : setters.split(",").map(s => s.trim());
         };
 
         // Handlebars passes the context a helper is used in (inside an {{#each}}, the item) as this
         this.handlebars.registerHelper("section", function (this: unknown, section: string, options) {
-            const text = fillIn(options.hash.text as string || section, this, options, true);
-            return new Handlebars.SafeString(`<a class="squiffy-link link-section" data-section="${escapeAttr(section)}"${addAdditionalParameters(this, options)} role="link" tabindex="0">${text}</a>`);
+            const text = fillIn(options.hash.text as string || section, this, options, processor.output.escapeLinkValues);
+            return new Handlebars.SafeString(processor.output.link({
+                type: "section",
+                target: section,
+                text,
+                setters: linkSetters(this, options),
+            }));
         });
 
         this.handlebars.registerHelper("passage", function (this: unknown, passage: string, options) {
-            const text = fillIn(options.hash.text as string || passage, this, options, true);
-            return new Handlebars.SafeString(`<a class="squiffy-link link-passage" data-passage="${escapeAttr(passage)}"${addAdditionalParameters(this, options)} role="link" tabindex="0">${text}</a>`);
+            const text = fillIn(options.hash.text as string || passage, this, options, processor.output.escapeLinkValues);
+            return new Handlebars.SafeString(processor.output.link({
+                type: "passage",
+                target: passage,
+                text,
+                setters: linkSetters(this, options),
+            }));
         });
 
         // {{restart}} and {{saves}} (#452): links that restart the story, asking first unless
         // confirm=false, and open the Saved games dialog, like the page's own buttons
         this.handlebars.registerHelper("restart", function (this: unknown, options) {
-            const text = fillIn(options.hash.text as string || processor.strings.restart, this, options, true);
-            const confirm = options.hash.confirm === false || options.hash.confirm === "false" ? " data-confirm=\"false\"" : "";
-            return new Handlebars.SafeString(`<a class="squiffy-link link-restart" data-handler="restart"${confirm} role="link" tabindex="0">${text}</a>`);
+            const text = fillIn(options.hash.text as string || processor.strings.restart, this, options, processor.output.escapeLinkValues);
+            const confirm = !(options.hash.confirm === false || options.hash.confirm === "false");
+            return new Handlebars.SafeString(processor.output.link({ type: "restart", text, setters: [], confirm }));
         });
 
         this.handlebars.registerHelper("saves", function (this: unknown, options) {
-            const text = fillIn(options.hash.text as string || processor.strings.saves, this, options, true);
-            return new Handlebars.SafeString(`<a class="squiffy-link link-saves" data-handler="saves" role="link" tabindex="0">${text}</a>`);
+            const text = fillIn(options.hash.text as string || processor.strings.saves, this, options, processor.output.escapeLinkValues);
+            return new Handlebars.SafeString(processor.output.link({ type: "saves", text, setters: [] }));
         });
 
         // {{settings}} (#452): a link that opens the Settings dialog, where the player changes the
         // story's settings (squiffy.json's "settings")
         this.handlebars.registerHelper("settings", function (this: unknown, options) {
-            const text = fillIn(options.hash.text as string || processor.strings.settings, this, options, true);
-            return new Handlebars.SafeString(`<a class="squiffy-link link-settings" data-handler="settings" role="link" tabindex="0">${text}</a>`);
+            const text = fillIn(options.hash.text as string || processor.strings.settings, this, options, processor.output.escapeLinkValues);
+            return new Handlebars.SafeString(processor.output.link({ type: "settings", text, setters: [] }));
         });
 
         // {{#style "warning"}}...{{/style}} (#453) gives the text it wraps one or more classes, for
@@ -831,19 +840,11 @@ export class TextProcessor {
             // SafeString
             const content = typeof options?.fn == "function" ? String(options.fn(this)) : "";
             const classes = args.flatMap(a => String(unwrapValue(a) ?? "").split(/\s+/)).filter(c => c.length > 0);
-            // An element has one animation and one transform, so a second effect would replace the
-            // first. Each effect after the first goes on an element of its own inside it, where
-            // they add up.
-            const extraEffects = classes.filter(c => styleEffects.has(c)).slice(1);
-            const outer = classes.filter(c => !extraEffects.includes(c));
-            const isBlock = content.includes("\n\n");
-            const tag = isBlock ? "div" : "span";
-            // The blank lines around a block's content let Markdown in it be rendered inside the div
-            let html = isBlock ? `\n\n${content.trim()}\n\n` : content;
-            for (const c of [...extraEffects].reverse()) {
-                html = `<${tag} class="squiffy-style ${escapeAttr(c)}">${html}</${tag}>`;
-            }
-            return new Handlebars.SafeString(`<${tag} class="${escapeAttr(["squiffy-style", ...outer].join(" "))}">${html}</${tag}>`);
+            return new Handlebars.SafeString(processor.output.style({
+                content,
+                classes,
+                block: content.includes("\n\n"),
+            }));
         });
     }
 
@@ -911,7 +912,7 @@ export class TextProcessor {
     getAttribute(attribute: string): any {
         if (this.isParam(attribute)) {
             const [name, ...inside] = parsePath(attribute);
-            return structuredClone(valueAt(this.params![name], inside));
+            return cloneValue(valueAt(this.params![name], inside));
         }
         return this.state.get(attribute);
     }
@@ -921,7 +922,7 @@ export class TextProcessor {
         if (this.isParam(attribute)) {
             const [name, ...inside] = parsePath(attribute);
             if (typeof value === "undefined") value = true;
-            this.params![name] = inside.length ? withValueAt(this.params![name], inside, name, value) : structuredClone(value);
+            this.params![name] = inside.length ? withValueAt(this.params![name], inside, name, value) : cloneValue(value);
             return;
         }
         this.state.set(attribute, value);
@@ -935,11 +936,11 @@ export class TextProcessor {
         if (!params || !Object.keys(params).length) return store;
         const isParam = (prop: string | symbol) => typeof prop == "string" && Object.prototype.hasOwnProperty.call(params, prop);
         return new Proxy({} as Record<string, any>, {
-            get: (_, prop) => isParam(prop) ? structuredClone(params[prop as string]) : Reflect.get(store, prop),
+            get: (_, prop) => isParam(prop) ? cloneValue(params[prop as string]) : Reflect.get(store, prop),
             has: (_, prop) => isParam(prop) || Reflect.has(store, prop),
             ownKeys: () => [...new Set([...Object.keys(params), ...Reflect.ownKeys(store)])],
             getOwnPropertyDescriptor: (_, prop) => isParam(prop)
-                ? { enumerable: true, configurable: true, value: structuredClone(params[prop as string]) }
+                ? { enumerable: true, configurable: true, value: cloneValue(params[prop as string]) }
                 : Reflect.getOwnPropertyDescriptor(store, prop),
         });
     }
@@ -967,20 +968,42 @@ export class TextProcessor {
     // The names of the unset {{name}}s in the text being processed, which their markers number
     private unsetNames: string[] = [];
 
-    // html: whether the result is shown as HTML. If it isn't, such as the value of a := setter, an
-    // unset {{name}} in it is nothing, even when showUnsetNames is on.
-    process(text: string, inline: boolean, html = true) {
+    // Evaluates the Handlebars template without rendering Markdown to HTML. This is the shared
+    // frontend-neutral part of process(); browser output then runs it through marked.
+    private processTemplate(text: string): string {
         const outermost = !this.processing.length;
         if (outermost) this.unsetNames = [];
         this.processing.push(text);
         try {
             // compat: inside an {{#each}}, a name that isn't one of the item's looks for an attribute
             const template = this.handlebars.compile(rewriteInfixExpressions(captureEveryBodies(text)), { compat: true });
-            text = template(this.context());
+            return template(this.context());
+        } finally {
+            this.processing.pop();
+        }
+    }
 
+    // Embedded text is rendered inline in browser HTML mode. In native Markdown mode it must stay
+    // as Markdown source; rendering it to HTML first would make the native renderer treat it as text.
+    private processEmbedded(text: string): string {
+        return this.output.kind === "native-markdown" ? this.processTemplate(text) : this.process(text, true);
+    }
+
+    // Text for a := setter in native mode: template expansion without Markdown/HTML rendering.
+    processNativeValue(text: string): string {
+        const result = this.processTemplate(text);
+        return result.replace(UNSET_MARKER, "");
+    }
+
+    // html: whether the result is shown as HTML. If it isn't, such as the value of a := setter, an
+    // unset {{name}} in it is nothing, even when showUnsetNames is on.
+    process(text: string, inline: boolean, html = true) {
+        const outermost = !this.processing.length;
+        try {
+            const evaluated = this.processTemplate(text);
             let result = inline
-                ? marked.parseInline(text, { async: false }).trim()
-                : marked.parse(text, { async: false }).trim();
+                ? marked.parseInline(evaluated, { async: false }).trim()
+                : marked.parse(evaluated, { async: false }).trim();
             // An embed's text keeps its markers for the text it's in
             if (outermost && result.includes(UNSET_START)) {
                 result = html ? showUnsetNames(result, this.unsetNames).trim() : result.replace(UNSET_MARKER, "");
@@ -989,11 +1012,42 @@ export class TextProcessor {
         } catch (e) {
             const errorMessage = e instanceof Error ? e.message : String(e);
             console.error("Squiffy template error:", errorMessage);
-            return errorHtml("Template error:", errorMessage);
-        } finally {
-            this.processing.pop();
+            return this.output.error("Template error:", errorMessage);
         }
     }
+
+    // Evaluates text for a renderer-native Markdown representation. The Markdown is not rendered
+    // here; interactions are returned beside it as semantic actions for the host renderer.
+    processNative(text: string): NativeProcessedText {
+        if (!(this.output instanceof NativeMarkdownTextOutputAdapter)) {
+            throw new Error("processNative needs a NativeMarkdownTextOutputAdapter");
+        }
+        const outermost = !this.processing.length;
+        if (outermost) this.output.reset();
+        try {
+            let markdown = this.processTemplate(text).trim();
+            if (outermost && markdown.includes(UNSET_START)) markdown = markdown.replace(UNSET_MARKER, "");
+            return {
+                markdown,
+                actions: { ...this.output.actions },
+                every: { ...this.output.everyOutputs },
+            };
+        } catch (e) {
+            const errorMessage = e instanceof Error ? e.message : String(e);
+            console.error("Squiffy template error:", errorMessage);
+            return {
+                markdown: this.output.error("Template error:", errorMessage).trim(),
+                actions: { ...this.output.actions },
+                every: { ...this.output.everyOutputs },
+            };
+        }
+    }
+}
+
+export interface NativeProcessedText {
+    markdown: string;
+    actions: Record<string, StoryAction>;
+    every: Record<string, EveryOutput>;
 }
 
 // The block that shows an error in the story's output

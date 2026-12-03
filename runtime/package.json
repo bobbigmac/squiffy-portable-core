@@ -14,6 +14,10 @@
       "types": "./dist/squiffy.runtime.d.ts",
       "default": "./dist/squiffy.runtime.js"
     },
+    "./core": {
+      "types": "./dist/core.main.d.ts",
+      "default": "./dist/squiffy.core.js"
+    },
     "./squiffy.runtime.css": "./dist/squiffy.runtime.css",
     "./dist/squiffy.runtime.global.js": "./dist/squiffy.runtime.global.js",
     "./dist/squiffy.runtime.css": "./dist/squiffy.runtime.css",
@@ -32,7 +36,7 @@
   "scripts": {
     "dev": "vitest",
     "test": "vitest --run",
-    "build": "vite build && vite build -c vite.preview.config.ts",
+    "build": "vite build && vite build -c vite.core.config.ts && vite build -c vite.preview.config.ts",
     "prepublishOnly": "npm run build && npm run test"
   },
   "author": "Alex Warren",
