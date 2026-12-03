@@ -47,6 +47,7 @@ The human repository owner has not yet completed a full manual review; the repos
 - `compiler/src/uuid.ts` — UUID fallback for JavaScript runtimes without `crypto.randomUUID()`.
 - `runtime/vite.core.config.ts` — portable core bundle build.
 - `squiffy-runtime/core` package export.
+- `runtime/src/utils.ts` — `parseDelay` also accepts minutes and hours (`"30m"`, `"2h"`), so timed `{{goto}}`/`{{#every}}` can express long-message-pause stories; upstream only accepted milliseconds and seconds.
 
 The browser runtime still supports browser presentation concerns such as DOM rendering, panels, inputs, audio playback, plugins, animation, and localStorage-owned persistence. Those features are not required to be implemented by non-browser hosts.
 

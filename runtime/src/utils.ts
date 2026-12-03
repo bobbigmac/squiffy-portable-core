@@ -36,14 +36,19 @@ function transitionEnd(element: HTMLElement, timeout = 1000): Promise<void> {
     });
 }
 
-// A delay in milliseconds (#451): a number, or text with a number of seconds or milliseconds in
-// it, as in CSS and Twine, e.g. "3s", "1.5s" or "500ms" ("500" is milliseconds too). Returns null
-// if it isn't one, or is negative.
+// A delay in milliseconds (#451): a number, or text with a number of milliseconds, seconds,
+// minutes or hours in it, as in CSS and Twine, e.g. "3s", "1.5s", "500ms", "30m" or "2h"
+// ("500" is milliseconds too). Returns null if it isn't one, or is negative.
 export function parseDelay(value: unknown): number | null {
     if (typeof value == "number") return Number.isFinite(value) && value >= 0 ? value : null;
     if (typeof value != "string") return null;
-    const match = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(ms|s)?\s*$/i.exec(value);
+    const match = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*(ms|s|m|h)?\s*$/i.exec(value);
     if (!match) return null;
     const n = Number(match[1]);
-    return match[2]?.toLowerCase() == "s" ? n * 1000 : n;
+    switch (match[2]?.toLowerCase()) {
+        case "h": return n * 3600000;
+        case "m": return n * 60000;
+        case "s": return n * 1000;
+        default: return n;
+    }
 }

@@ -459,6 +459,28 @@ You look.`, true);
         expect(text(core)).toContain("You look.");
     });
 
+    test("{{goto after=}} accepts minutes and hours", async () => {
+        vi.useFakeTimers();
+        try {
+            const story = await compile(`[[start]]:
+Waiting.{{goto "later" after="2m"}}
+
+[[later]]:
+Later.`);
+            const core = new SquiffyCore({ story });
+            await core.begin();
+            expect(core.get("_section")).toBe("start");
+            await vi.advanceTimersByTimeAsync(119999);
+            expect(core.get("_section")).toBe("start");
+            await vi.advanceTimersByTimeAsync(1);
+            expect(core.get("_section")).toBe("later");
+            core.dispose();
+        }
+        finally {
+            vi.useRealTimers();
+        }
+    });
+
     test("a save made during {{goto after=}} carries on waiting after load", async () => {
         vi.useFakeTimers();
         try {
