@@ -18,7 +18,7 @@ The intended architecture is:
 3. A host application projects those blocks into its own UI.
 4. The existing browser runtime continues to render HTML through the browser output path.
 
-This is not a WebView port, not a custom story format, and not documentation for any particular consuming application.
+This is not a WebView port, not a custom story format.
 
 ## AI/model provenance
 
