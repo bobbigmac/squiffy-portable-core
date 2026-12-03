@@ -7,6 +7,8 @@
 // the main file first, then the rest in path order. These are the rules the CLI, the Vite plugin,
 // the language service and the editor all share. They're pure functions, so each can supply its own file list.
 
+import { randomUUID } from "./uuid.js";
+
 export const PROJECT_FILENAME = "squiffy.json";
 
 // The newest project file format this version of Squiffy understands. It counts the file
@@ -689,7 +691,7 @@ export function formatProjectFile(project: { main: string; exclude?: string[]; m
     const json: Record<string, unknown> = {
         $schema: PROJECT_SCHEMA_URL,
         version: PROJECT_FILE_VERSION,
-        id: project.id ?? crypto.randomUUID(),
+        id: project.id ?? randomUUID(),
         main: project.main,
     };
     const language = project.language ? languageTag(project.language) : null;

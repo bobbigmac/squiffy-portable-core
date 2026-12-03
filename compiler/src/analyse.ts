@@ -11,6 +11,7 @@ import { BUILT_IN_HELPERS } from "./helpers.js";
 import { ignoredDiagnostics } from "./ignore.js";
 import { sectionLabels } from "./section-labels.js";
 import { attributesSetIn, BUILT_IN_ATTRIBUTES, findAtAttributes, findBuiltInAttributeSets, findUnquotedText } from "./setters.js";
+import { randomUUID } from "./uuid.js";
 
 export interface ExternalFiles {
     getMatchingFilenames(pattern: string): Promise<string[]>;
@@ -122,7 +123,7 @@ export class Story {
     uiJs: string[] = [];
 
     constructor() {
-        this.id = crypto.randomUUID();
+        this.id = randomUUID();
     }
 
     addSection(name: string, filename: string | undefined, line: number, node: SectionNode | undefined): Section {
