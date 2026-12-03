@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import dts from "vite-plugin-dts";
 import { noSourceMap } from "./vite.no-source-map";
 
 // The DOM-free/native entry point. Kept separate from squiffy.runtime.js so React Native and
@@ -15,5 +16,11 @@ export default defineConfig({
             fileName: () => "squiffy.core.js",
         },
     },
-    plugins: [noSourceMap],
+    plugins: [
+        noSourceMap,
+        dts({
+            entryRoot: "src",
+            outDir: "dist",
+        }),
+    ],
 });
