@@ -1,9 +1,11 @@
-import pkg from "../package.json" with { type: "json" };
 import { Analysis, analysisInternals } from "./analyse.js";
 import type { Diagnostic } from "./syntax.js";
 import type { Panel, PlayerSetting } from "./project.js";
 
-const version = pkg.version;
+// The compiler version stamped into generated output. A package.json import attribute would be
+// tidier, but Hermes/React Native and some bundlers can't parse that syntax, and the compiler
+// runs inside those runtimes. version.test.ts keeps this in sync with package.json.
+const version = "7.0.0";
 
 export interface Output {
     story: OutputStory;
