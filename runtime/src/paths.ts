@@ -10,6 +10,8 @@
 // these rules. Setters (@set hero.hp = 10) can also use another attribute as an index,
 // inventory[i].name, which runtime/src/squiffy.runtime.ts reads with readTarget.
 
+import { cloneValue } from "./clone.js";
+
 // Names that would reach an object's prototype rather than a value in it
 const forbidden = new Set(["__proto__", "prototype", "constructor"]);
 
@@ -72,7 +74,7 @@ export function valueAt(value: unknown, segments: string[]): unknown {
 // made, so @set hero.hp = 10 works before hero has been set. Throws if the path goes through a
 // value that isn't an object or a list, such as a number.
 export function withValueAt(root: unknown, segments: string[], name: string, value: unknown): unknown {
-    const result = isContainer(root) ? structuredClone(root) : root === null || root === undefined ? {} : null;
+    const result = isContainer(root) ? cloneValue(root) : root === null || root === undefined ? {} : null;
     if (result === null) {
         throw new Error(`${name} isn't an object, so it has no ${segments[0]}`);
     }

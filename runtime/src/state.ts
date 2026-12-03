@@ -1,3 +1,4 @@
+import { cloneValue } from "./clone.js";
 import { Emitter, SquiffyEventMap } from "./events.js";
 import { parsePath, valueAt, withValueAt } from "./paths.js";
 
@@ -29,7 +30,7 @@ export class State {
     private storageFailed = false;
 
     private usePersistentStorage() {
-        return this.persist && !this.storageFailed && window.localStorage && this.storyId;
+        return this.persist && !this.storageFailed && typeof window != "undefined" && window.localStorage && this.storyId;
     }
 
     private storeAttribute(attribute: string, value: any) {
@@ -76,7 +77,7 @@ export class State {
     initPersistent(key: string | undefined, values?: Record<string, unknown>) {
         this.persistentKey = key;
         if (values) {
-            this.persistentValues = structuredClone(values);
+            this.persistentValues = cloneValue(values);
             return;
         }
         if (!key) return;
@@ -96,7 +97,7 @@ export class State {
     // The persistent attributes the story has set, by name
     getPersistent(): Record<string, any> {
         const names = this.persistentNames();
-        return structuredClone(Object.fromEntries(Object.entries(this.persistentValues).filter(([name]) => names.includes(name))));
+        return cloneValue(Object.fromEntries(Object.entries(this.persistentValues).filter(([name]) => names.includes(name))));
     }
 
     // Clears the persistent attributes named, or all of them, as {{forget}} does
@@ -164,7 +165,7 @@ export class State {
             // Going back and loading a saved game set attributes without raising events, and
             // they leave persistent attributes as they are
             if (!raiseEvents) return;
-            this.persistentValues[attribute] = structuredClone(value);
+            this.persistentValues[attribute] = cloneValue(value);
             this.storePersistent();
             this.emitter.emit("set", { attribute, value });
             this.onSet(attribute, value);
@@ -172,10 +173,10 @@ export class State {
         }
 
         if (raiseEvents && this.onSetInternal) {
-            this.onSetInternal(attribute, this.getAt([attribute]), structuredClone(value));
+            this.onSetInternal(attribute, this.getAt([attribute]), cloneValue(value));
         }
 
-        this.store[attribute] = structuredClone(value);
+        this.store[attribute] = cloneValue(value);
 
         if (this.usePersistentStorage()) {
             this.storeAttribute(attribute, value);
@@ -203,10 +204,10 @@ export class State {
         const [attribute, ...inside] = segments;
         if (!this.has(attribute)) return null;
         const settings = attribute == SETTINGS ? this.playerSettings() : null;
-        if (settings) return inside.length ? structuredClone(valueAt(settings, inside)) : { ...settings };
+        if (settings) return inside.length ? cloneValue(valueAt(settings, inside)) : { ...settings };
         const values = this.valuesFor(attribute);
         const value = inside.length ? valueAt(values[attribute], inside) : values[attribute];
-        return structuredClone(value);
+        return cloneValue(value);
     }
 
     getStore() {
